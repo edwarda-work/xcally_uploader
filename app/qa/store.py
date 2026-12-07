@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app.qa.scoring import comment_note, score, to_xcally_rating, validate_items
+from app.qa.scoring import comment_note, qa_tier, score, to_xcally_rating, validate_items
 
 SYNC_STATES = {"not_synced", "synced", "failed"}
 
@@ -145,6 +145,9 @@ class QaRepository:
             raise ValueError("Give a reason for the critical fail.")
         items = validate_items(scorecard["items"])
         result = score(items, answers, critical_fail)
+        # The reason records every trigger: the evaluator's own, then the auto-fails.
+        labels = {item["key"]: item["label"] for item in items}
+        reasons = ([critical_reason.strip()] if critical_fail else []) + [labels[key] for key in result["auto_failed"]]
         now = _now()
         evaluation_id = str(uuid.uuid4())
         row = {
@@ -154,7 +157,7 @@ class QaRepository:
             "comment": comment, "percent": result["percent"], "critical_failed": int(result["critical_failed"]),
             "sync_status": "not_synced", "created_at": now, "updated_at": now,
             "raw_percent": result["raw_percent"], "overall_fails": result["overall_fails"],
-            "critical_reason": critical_reason.strip() if critical_fail else "",
+            "critical_reason": "; ".join(reasons),
             "domains": json.dumps(result["domains"]),
         }
         with self.connect() as db:
@@ -204,4 +207,5 @@ class QaRepository:
         data["answers"] = json.loads(data["answers"])
         data["critical_failed"] = bool(data["critical_failed"])
         data["domains"] = json.loads(data.get("domains") or "[]")
+        data["tier"] = qa_tier(data["percent"], data["critical_failed"])
         return data

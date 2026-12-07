@@ -62,6 +62,11 @@
     let domain = null;
     return text.split('\n').map(line => line.trim()).filter(Boolean).flatMap((line, index) => {
       if (line.startsWith('#')) { domain = line.replace(/^#+/, '').trim() || null; return []; }
+      if (line.startsWith('!')) {
+        const label = line.replace(/^!+/, '').split('|')[0].trim();
+        if (!label) throw new Error(`Line ${index + 1} needs a label after "!".`);
+        return [{key: slug(label, taken), label, kind: 'check'}];
+      }
       const [label, weightText, flag] = line.split('|').map(part => (part || '').trim());
       const weight = weightText ? Number(weightText) : 1;
       if (!label) throw new Error(`Line ${index + 1} needs a label.`);
@@ -82,8 +87,10 @@
       <span class="count">${escapeHtml(card.market || 'All markets')} · ${card.items.length} items</span></div>
       <button class="button button-secondary" data-archive="${escapeHtml(card.id)}">Archive</button></div>
       <div class="table-wrap"><table><thead><tr><th>Metric</th><th>Weight</th><th>Graded 1 fails the call</th></tr></thead><tbody>
-      ${byDomain(card.items).map(group => (group.domain ? `<tr class="qa-domain-row"><th colspan="3">${escapeHtml(group.domain)} · ${group.weight}%</th></tr>` : '') +
+      ${byDomain(metricsOf(card)).map(group => (group.domain ? `<tr class="qa-domain-row"><th colspan="3">${escapeHtml(group.domain)} · ${group.weight}%</th></tr>` : '') +
         group.items.map(item => `<tr><td>${escapeHtml(item.label)}</td><td>${item.weight}</td><td>${autoFail(item) ? 'Yes' : ''}</td></tr>`).join('')).join('')}
+      ${checksOf(card).length ? `<tr class="qa-domain-row"><th colspan="3">Critical checks · "Yes" fails the call</th></tr>` +
+        checksOf(card).map(item => `<tr><td>${escapeHtml(item.label)}</td><td>–</td><td>Yes</td></tr>`).join('') : ''}
       </tbody></table></div></div>`).join('') : '<div class="empty">No scorecards yet. Create one above.</div>';
     document.querySelectorAll('[data-archive]').forEach(button => button.addEventListener('click', async () => {
       if (!confirm('Archive this scorecard? Past evaluations keep their copy of it.')) return;
@@ -97,6 +104,9 @@
   }
 
   const autoFail = item => Boolean(item.auto_fail ?? item.critical);
+  const isCheck = item => item.kind === 'check';
+  const metricsOf = card => card.items.filter(item => !isCheck(item));
+  const checksOf = card => card.items.filter(isCheck);
   // Consecutive items sharing a domain, in scorecard order: [{domain, weight, items}].
   function byDomain(items) {
     const groups = [];
@@ -109,7 +119,7 @@
   }
   const domainsText = e => (e.domains || []).map(d => `${d.name} ${d.percent == null ? 'N/A' : d.percent + '%'}`).join(' · ');
   const percentText = e => e.percent == null ? 'N/A' : `${e.percent}%`;
-  const resultText = e => `${percentText(e)}${e.critical_failed ? ' · critical fail' : ''}${e.overall_fails ? ` · ${e.overall_fails} below 5` : ''}`;
+  const resultText = e => `${percentText(e)}${e.tier ? ` · ${e.tier}` : ''}${e.critical_failed ? ' · critical fail' : ''}${e.overall_fails ? ` · ${e.overall_fails} below 5` : ''}`;
 
   async function saveScorecard() {
     $('qa-card-error').textContent = '';
@@ -312,7 +322,7 @@
         <span class="count">${cell(agent.agent_name)} · <span class="bucket ${call.bucket}">${call.bucket}</span> ${duration(call.duration)} · ${escapeHtml(shortCampaign(call.campaign))}</span>
         <button class="button button-secondary small" data-close-score>Close</button></div>
       ${body}
-      <p class="qa-prototype">5 = full weight, 3 = half weight, 1 = missed. Critical fail makes the total 0%.</p>
+      <p class="qa-prototype">5 = full weight, 3 = half, 1 = a fifth. Each domain counts for its full weight; N/A is left out. Any critical fail makes the total 0%.</p>
     </div></td>`;
     row.after(panel);
     // The table can scroll sideways; keep the panel the width of what's visible.
@@ -321,7 +331,7 @@
     panel.querySelector('[data-close-score]').addEventListener('click', clearForm);
     if (!existing && card) {
       panel.querySelector('[data-save-score]').addEventListener('click', () => saveEvaluation(card, panel));
-      panel.querySelector('[data-critical]').addEventListener('change', event => {
+      panel.querySelector('[data-critical]')?.addEventListener('change', event => {
         panel.querySelector('[data-critical-reason-field]').hidden = event.target.value !== 'yes';
       });
     }
@@ -329,11 +339,15 @@
 
   function formHtml(card) {
     return `<div class="qa-criteria">
-      ${byDomain(card.items).map(group => (group.domain ? `<p class="qa-domain">${escapeHtml(group.domain)} <span class="count">${group.weight}%</span></p>` : '') + group.items.map(item => `<label class="qa-criterion"><span>${escapeHtml(item.label)} <span class="count">${item.weight}%</span>${autoFail(item) ? '<span class="qa-critical" title="Graded 1 fails the whole call">AUTO-FAIL</span>' : ''}</span>
+      ${byDomain(metricsOf(card)).map(group => (group.domain ? `<p class="qa-domain">${escapeHtml(group.domain)} <span class="count">${group.weight}%</span></p>` : '') + group.items.map(item => `<label class="qa-criterion"><span>${escapeHtml(item.label)} <span class="count">${item.weight}%</span>${autoFail(item) ? '<span class="qa-critical" title="Graded 1 fails the whole call">AUTO-FAIL</span>' : ''}</span>
         <select data-item="${escapeHtml(item.key)}"><option value="">Select…</option><option value="5">5 · Met fully</option><option value="3">3 · Partly met</option><option value="1">1 · Missed</option><option value="na">N/A</option></select></label>`).join('')).join('')}
       </div>
-      <div class="qa-criterion qa-critical-row"><label for="qa-critical-select"><strong>Critical fail</strong> <span class="count">sets the total to 0%</span></label>
-        <select id="qa-critical-select" data-critical><option value="no">No</option><option value="yes">Yes</option></select></div>
+      ${checksOf(card).length
+        ? `<p class="qa-domain">Critical fails <span class="count">any "Yes" sets the total to 0%</span></p>` + checksOf(card).map(item =>
+          `<label class="qa-criterion qa-critical-row"><span>${escapeHtml(item.label)}</span>
+            <select data-item="${escapeHtml(item.key)}"><option value="no">No</option><option value="yes">Yes · fails the call</option></select></label>`).join('')
+        : `<div class="qa-criterion qa-critical-row"><label for="qa-critical-select"><strong>Critical fail</strong> <span class="count">sets the total to 0%</span></label>
+        <select id="qa-critical-select" data-critical><option value="no">No</option><option value="yes">Yes</option></select></div>`}
       <label class="field qa-score-comment" data-critical-reason-field hidden><span>Reason for the critical fail</span><input data-critical-reason placeholder="e.g. fraud risk, wrong amount, abusive language"></label>
       <label class="field qa-score-comment"><span>Comment</span><textarea data-comment rows="2" placeholder="What went well, what to improve"></textarea></label>
       <div class="preview-error" role="alert" data-score-error></div>
@@ -363,7 +377,7 @@
     }
     const error = panel.querySelector('[data-score-error]');
     if (missing.length) { error.textContent = `Choose a grade for: ${missing.join(', ')}.`; return; }
-    const criticalFail = panel.querySelector('[data-critical]').value === 'yes';
+    const criticalFail = panel.querySelector('[data-critical]')?.value === 'yes';
     const criticalReason = panel.querySelector('[data-critical-reason]').value.trim();
     if (criticalFail && !criticalReason) { error.textContent = 'Give a reason for the critical fail.'; return; }
     const button = panel.querySelector('[data-save-score]');
@@ -416,9 +430,10 @@
       if (!state.templates?.[kind]) state.templates = (await request('/api/qa/scorecard-templates', {}, 'Unable to load templates.')).templates;
       const template = state.templates[kind];
       if (!template) throw new Error('This template is not available yet. Restart the app (stop it and run ./run.sh again), then reload the page.');
-      $('qa-card-items').value = byDomain(template.items).map(group =>
+      $('qa-card-items').value = byDomain(template.items.filter(item => !isCheck(item))).map(group =>
         [...(group.domain ? [`# ${group.domain}`] : []),
-         ...group.items.map(item => [item.label, item.weight, ...(item.auto_fail ? ['auto-fail'] : [])].join(' | '))].join('\n')).join('\n');
+         ...group.items.map(item => [item.label, item.weight, ...(item.auto_fail ? ['auto-fail'] : [])].join(' | '))].join('\n')).join('\n')
+        + template.items.filter(isCheck).map(item => `\n! ${item.label}`).join('');
       if (!$('qa-card-name').value.trim()) $('qa-card-name').value = template.name;
       $('qa-card-error').textContent = '';
       $('qa-card-items').focus();

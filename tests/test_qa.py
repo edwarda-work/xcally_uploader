@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.qa.scoring import comment_note, score, validate_items
+from app.qa.scoring import comment_note, qa_tier, score, validate_items
 from app.qa.store import QaRepository
 
 from app.qa.scoring import TEMPLATES
@@ -15,11 +15,18 @@ ITEMS = [
 ALL_FIVE = {"greeting": "5", "verify": "5", "offer": "5"}
 
 
+def collections_answers(**changes):
+    """Every Collections metric graded 5 and every critical check answered no."""
+    answers = {item["key"]: "no" if item.get("kind") == "check" else "5" for item in TEMPLATES["collections"]["items"]}
+    answers.update(changes)
+    return answers
+
+
 class ScoringTests(unittest.TestCase):
     def test_full_and_half_weight(self):
         self.assertEqual(score(validate_items(ITEMS), ALL_FIVE),
                          {"percent": 100.0, "raw_percent": 100.0, "critical_failed": False,
-                          "auto_failed": [], "overall_fails": 0, "domains": []})
+                          "auto_failed": [], "overall_fails": 0, "domains": [], "tier": "Expert"})
         result = score(validate_items(ITEMS), {"greeting": "3", "verify": "5", "offer": "3"})
         self.assertEqual((result["percent"], result["overall_fails"]), (65.0, 2))
 
@@ -43,9 +50,13 @@ class ScoringTests(unittest.TestCase):
 
     def test_collections_template_matches_params_sheet(self):
         items = validate_items(TEMPLATES["collections"]["items"])
-        self.assertEqual(len(items), 21)
-        self.assertEqual(sum(item["weight"] for item in items), 100)
-        domains = score(items, {item["key"]: "5" for item in items})["domains"]
+        metrics = [item for item in items if item["kind"] == "metric"]
+        self.assertEqual(len(metrics), 21)
+        self.assertEqual(sum(item["weight"] for item in metrics), 100)
+        self.assertEqual([i["key"] for i in metrics if i["auto_fail"]], ["third_party_protection", "accurate_documentation"])
+        self.assertEqual([i["key"] for i in items if i["kind"] == "check"],
+                         ["wrong_documentation", "invalid_ptp_logging", "abuse_harassment"])
+        domains = score(items, collections_answers())["domains"]
         self.assertEqual([(d["name"], d["weight"], d["percent"]) for d in domains], [
             ("Active Repayment Pursuit", 60, 100.0), ("Contextual Intelligence", 10, 100.0),
             ("Compliance & Privacy", 10, 100.0), ("Call Continuity", 10, 100.0),
@@ -53,12 +64,39 @@ class ScoringTests(unittest.TestCase):
 
     def test_collections_example(self):
         items = validate_items(TEMPLATES["collections"]["items"])
-        answers = {item["key"]: "5" for item in items}
-        answers.update(commitment_quality="3", empathy="na")    # 15 -> 7.5; Empathy (2) left out
+        answers = collections_answers(commitment_quality="3", empathy="na")
         result = score(items, answers)
-        self.assertEqual((result["percent"], result["overall_fails"]), (92.3, 1))  # 90.5 / 98
+        # Repayment Pursuit 52.5/60 = 87.5% x 60; Communication stays 100% x 10 without Empathy.
+        self.assertEqual((result["percent"], result["overall_fails"], result["tier"]), (92.5, 1, "Advanced"))
         by_name = {d["name"]: d["percent"] for d in result["domains"]}
         self.assertEqual((by_name["Active Repayment Pursuit"], by_name["Customer Communication"]), (87.5, 100.0))
+
+    def test_domain_entirely_na_is_left_out_and_others_rescaled(self):
+        items = validate_items(TEMPLATES["collections"]["items"])
+        answers = collections_answers(commitment_quality="3")
+        for key in ("clarity", "confidence_control", "empathy", "active_listening", "professionalism"):
+            answers[key] = "na"
+        self.assertEqual(score(items, answers)["percent"], 91.7)  # (52.5 + 30) / 90
+
+    def test_collections_critical_checks_and_auto_fails(self):
+        items = validate_items(TEMPLATES["collections"]["items"])
+        result = score(items, collections_answers(invalid_ptp_logging="yes"))
+        self.assertEqual((result["percent"], result["raw_percent"], result["auto_failed"], result["tier"]),
+                         (0.0, 100.0, ["invalid_ptp_logging"], "QA Clinic"))
+        result = score(items, collections_answers(accurate_documentation="1"))
+        self.assertEqual((result["percent"], result["auto_failed"]), (0.0, ["accurate_documentation"]))
+        with self.assertRaises(ValueError):
+            score(items, collections_answers(abuse_harassment="5"))
+        with self.assertRaises(ValueError):
+            score(items, collections_answers(clarity="yes"))
+
+    def test_tiers(self):
+        cases = [(100.0, False, "Expert"), (95.0, False, "Expert"), (94.9, False, "Advanced"),
+                 (90.0, False, "Advanced"), (89.9, False, "QA Clinic"), (100.0, True, "QA Clinic"),
+                 (0.0, True, "QA Clinic"), (None, False, None)]
+        for percent, critical, expected in cases:
+            with self.subTest(percent=percent, critical=critical):
+                self.assertEqual(qa_tier(percent, critical), expected)
 
     def test_chat_template(self):
         items = validate_items(TEMPLATES["chat"]["items"])
@@ -134,6 +172,13 @@ class QaRepositoryTests(unittest.TestCase):
         self.assertEqual((saved["percent"], saved["raw_percent"], saved["critical_failed"], saved["critical_reason"]),
                          (0.0, 100.0, True, "Fraud risk"))
         self.assertEqual(self.repo.get_evaluation(saved["id"])["domains"], [])
+
+    def test_auto_fail_reasons_are_recorded(self):
+        card = self.repo.create_scorecard("Collections", TEMPLATES["collections"]["items"])
+        saved = self.repo.create_evaluation(recording_id=3, scorecard_id=card["id"], evaluator="x",
+                                            answers=collections_answers(wrong_documentation="yes", third_party_protection="1"))
+        self.assertEqual((saved["percent"], saved["tier"]), (0.0, "QA Clinic"))
+        self.assertEqual(saved["critical_reason"], "Third-Party Data Protection; Wrong Documentation")
 
     def test_old_database_gets_new_columns(self):
         import sqlite3
