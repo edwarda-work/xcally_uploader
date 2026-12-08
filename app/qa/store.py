@@ -8,6 +8,7 @@ so editing a scorecard later never changes past results.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -17,6 +18,35 @@ from pathlib import Path
 from app.qa.scoring import comment_note, qa_tier, score, to_xcally_rating, validate_items
 
 SYNC_STATES = {"not_synced", "synced", "failed"}
+
+
+def clean_notes(notes: list[dict]) -> list[dict]:
+    """Normalise the evaluator's timestamped notes on a recording.
+
+    Each note arrives as {"at": seconds into the recording, "text": str} and
+    is stored as JSON with the evaluation. Raise ValueError for a note the
+    evaluator must fix; the message is shown to them as is.
+    """
+  
+    if not isinstance(notes, list):
+        raise ValueError("Notes must be a list")
+    
+    clean = []
+    for note in notes:
+        if not isinstance(note, dict):
+            raise ValueError("Every notes needs a timestamp and text.")
+        
+        at = note.get("at")
+        if (isinstance(at, bool) or not isinstance(at, (int, float))
+            or at < 0 or (isinstance(at, float) and not math.isfinite(at))):
+            raise ValueError("Every note needs a finite, non-negative timestamp in seconds.")
+        text = note.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Every note needs text.")
+        clean.append({"at": at, "text": text})
+    
+    return sorted(clean, key=lambda note: note["at"])
+            
 
 
 def _now() -> str:
@@ -41,7 +71,8 @@ class QaRepository:
                 created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
             # Added with the 5/3/1 scorecard engine; older databases get the columns here.
             columns = {row["name"] for row in db.execute("PRAGMA table_info(evaluations)")}
-            for column, kind in (("raw_percent", "REAL"), ("overall_fails", "INTEGER"), ("critical_reason", "TEXT"), ("domains", "TEXT")):
+            for column, kind in (("raw_percent", "REAL"), ("overall_fails", "INTEGER"), ("critical_reason", "TEXT"), ("domains", "TEXT"),
+                                 ("notes", "TEXT")):
                 if column not in columns:
                     db.execute(f"ALTER TABLE evaluations ADD COLUMN {column} {kind}")
             db.execute("CREATE INDEX IF NOT EXISTS evaluations_recording ON evaluations(recording_id)")
@@ -135,7 +166,8 @@ class QaRepository:
     def create_evaluation(self, *, recording_id: int, scorecard_id: str, evaluator: str,
                           answers: dict[str, str], comment: str = "",
                           agent_id: int | None = None, campaign: str | None = None,
-                          critical_fail: bool = False, critical_reason: str = "") -> dict:
+                          critical_fail: bool = False, critical_reason: str = "",
+                          notes: list[dict] | None = None) -> dict:
         scorecard = self.get_scorecard(scorecard_id)
         if not scorecard or scorecard["archived"]:
             raise ValueError("Choose an active scorecard.")
@@ -144,6 +176,7 @@ class QaRepository:
         if critical_fail and not critical_reason.strip():
             raise ValueError("Give a reason for the critical fail.")
         items = validate_items(scorecard["items"])
+        notes = clean_notes(notes or [])
         result = score(items, answers, critical_fail)
         # The reason records every trigger: the evaluator's own, then the auto-fails.
         labels = {item["key"]: item["label"] for item in items}
@@ -159,6 +192,7 @@ class QaRepository:
             "raw_percent": result["raw_percent"], "overall_fails": result["overall_fails"],
             "critical_reason": "; ".join(reasons),
             "domains": json.dumps(result["domains"]),
+            "notes": json.dumps(notes),
         }
         with self.connect() as db:
             db.execute(f"INSERT INTO evaluations ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
@@ -207,5 +241,6 @@ class QaRepository:
         data["answers"] = json.loads(data["answers"])
         data["critical_failed"] = bool(data["critical_failed"])
         data["domains"] = json.loads(data.get("domains") or "[]")
+        data["notes"] = json.loads(data.get("notes") or "[]")
         data["tier"] = qa_tier(data["percent"], data["critical_failed"])
         return data

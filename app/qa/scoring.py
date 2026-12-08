@@ -3,12 +3,11 @@
 - Each metric has a weight (each scorecard adds up to 100) and may belong to a
   domain; the Collections scorecard has 5 domains weighted 60/10/10/10/10.
 - Each metric is graded 5, 3 or 1, or N/A when it does not apply to the call.
-- Each domain is scored on its own metrics that apply (N/A removed from both
-  points earned and points possible), then the total is the domain percents
-  weighted by domain: 60% x domain 1 + 10% x domain 2 ... A domain keeps its
-  full weight when some of its metrics are N/A; a domain that is entirely N/A
-  is left out and the others are rescaled. A metric with no domain counts as
-  a domain of its own, which gives the plain points-over-possible score.
+- N/A counts as full marks, as though there was no error (QA lead, Dec 2026).
+- Each domain is scored on its own metrics, then the total is the domain
+  percents weighted by domain: 60% x domain 1 + 10% x domain 2 ... A metric
+  with no domain counts as a domain of its own, which gives the plain
+  points-over-possible score.
 - Critical fail makes the total 0% (the raw score is kept). It happens when:
   the evaluator marks a critical fail; an auto_fail metric is graded 1; or a
   critical check (kind "check", answered "yes" / "no") is answered "yes".
@@ -151,8 +150,7 @@ def score(items: list[dict], answers: dict[str, str], critical_fail: bool = Fals
     """Score one evaluation.
 
     answers maps every metric key to "5", "3", "1" or "na" and every check key
-    to "yes" or "no". Returns: percent (0 when critically failed, None when
-    every metric is N/A), raw_percent (the score before any critical fail),
+    to "yes" or "no". Returns: percent (0 when critically failed), raw_percent (the score before any critical fail),
     critical_failed, auto_failed (keys of auto_fail metrics graded 1 and checks
     answered yes), overall_fails, domains (name, weight, percent per domain, in
     scorecard order; empty without domains) and tier.
@@ -197,14 +195,15 @@ def _groups(metrics: list[dict], answers: dict[str, str]) -> list[dict]:
         group = order.setdefault(f"d:{name}" if name else f"m:{item['key']}",
                                  {"name": name, "weight": 0, "earned": 0.0, "possible": 0})
         group["weight"] += item["weight"]
-        if answers[item["key"]] != NOT_APPLICABLE:
-            group["possible"] += item["weight"]
-            group["earned"] += grade_points(GRADES[answers[item["key"]]], item["weight"])
+        group["possible"] += item["weight"]
+        answer = answers[item["key"]]
+        # N/A earns full marks: the agent is never marked down for a step that did not apply.
+        group["earned"] += item["weight"] if answer == NOT_APPLICABLE else grade_points(GRADES[answer], item["weight"])
     return list(order.values())
 
 
 def domain_scores(items: list[dict], answers: dict[str, str]) -> list[dict]:
-    """Percent per domain over its graded metrics; None when all are N/A."""
+    """Percent per domain, with N/A metrics at full marks."""
     return [{"name": g["name"], "weight": g["weight"],
              "percent": round(g["earned"] / g["possible"] * 100, 1) if g["possible"] else None}
             for g in _groups([i for i in items if not is_check(i)], answers) if g["name"]]

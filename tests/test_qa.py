@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from app.qa.scoring import comment_note, qa_tier, score, validate_items
-from app.qa.store import QaRepository
+from app.qa.store import QaRepository, clean_notes
 
 from app.qa.scoring import TEMPLATES
 
@@ -30,10 +30,11 @@ class ScoringTests(unittest.TestCase):
         result = score(validate_items(ITEMS), {"greeting": "3", "verify": "5", "offer": "3"})
         self.assertEqual((result["percent"], result["overall_fails"]), (65.0, 2))
 
-    def test_na_is_left_out_of_score_and_fails(self):
+    def test_na_counts_as_full_marks_and_not_as_a_fail(self):
         result = score(validate_items(ITEMS), {"greeting": "na", "verify": "5", "offer": "3"})
-        self.assertEqual((result["percent"], result["overall_fails"]), (68.8, 1))  # (30 + 25) / 80
-        self.assertIsNone(score(validate_items(ITEMS), dict.fromkeys(ALL_FIVE, "na"))["percent"])
+        self.assertEqual((result["percent"], result["overall_fails"]), (75.0, 1))  # (20 + 30 + 25) / 100
+        all_na = score(validate_items(ITEMS), dict.fromkeys(ALL_FIVE, "na"))
+        self.assertEqual((all_na["percent"], all_na["tier"]), (100.0, "Expert"))
 
     def test_critical_fail_sets_total_to_zero_but_keeps_raw_score(self):
         result = score(validate_items(ITEMS), {"greeting": "3", "verify": "5", "offer": "5"}, critical_fail=True)
@@ -71,12 +72,14 @@ class ScoringTests(unittest.TestCase):
         by_name = {d["name"]: d["percent"] for d in result["domains"]}
         self.assertEqual((by_name["Active Repayment Pursuit"], by_name["Customer Communication"]), (87.5, 100.0))
 
-    def test_domain_entirely_na_is_left_out_and_others_rescaled(self):
+    def test_domain_entirely_na_scores_full_marks(self):
         items = validate_items(TEMPLATES["collections"]["items"])
         answers = collections_answers(commitment_quality="3")
         for key in ("clarity", "confidence_control", "empathy", "active_listening", "professionalism"):
             answers[key] = "na"
-        self.assertEqual(score(items, answers)["percent"], 91.7)  # (52.5 + 30) / 90
+        result = score(items, answers)
+        self.assertEqual(result["percent"], 92.5)  # 52.5 + 10 x 4 domains at 100%
+        self.assertEqual({d["name"]: d["percent"] for d in result["domains"]}["Customer Communication"], 100.0)
 
     def test_collections_critical_checks_and_auto_fails(self):
         items = validate_items(TEMPLATES["collections"]["items"])
@@ -153,6 +156,24 @@ class QaRepositoryTests(unittest.TestCase):
         synced = self.repo.get_evaluation(evaluation["id"])
         self.assertEqual((synced["sync_status"], synced["synced_rating"], synced["sync_error"]), ("synced", 3, None))
         self.assertEqual(len(self.repo.list_evaluations(agent_id=7)), 1)
+
+    def test_timestamped_notes_are_stored_with_the_evaluation(self):
+        card = self.repo.create_scorecard("Collections v1", ITEMS)
+        notes = [{"at": 83, "text": "Gave the amount but no due date"}]
+        saved = self.repo.create_evaluation(recording_id=5, scorecard_id=card["id"], evaluator="qa",
+                                            answers=ALL_FIVE, notes=notes)
+        self.assertEqual(self.repo.get_evaluation(saved["id"])["notes"], notes)
+        without = self.repo.create_evaluation(recording_id=6, scorecard_id=card["id"], evaluator="qa",
+                                              answers=ALL_FIVE)
+        self.assertEqual(without["notes"], [])
+
+    def test_notes_are_checked_and_sorted(self):
+        notes = clean_notes([{"at": 90.5, "text": "Second"}, {"at": 12, "text": "First"}])
+        self.assertEqual([note["text"] for note in notes], ["First", "Second"])
+        for bad in ({"at": float("nan"), "text": "x"}, {"at": float("inf"), "text": "x"}, {"at": -1, "text": "x"},
+                    {"at": True, "text": "x"}, {"at": "12", "text": "x"}, {"at": 5, "text": "   "}, "not a note"):
+            with self.subTest(note=bad), self.assertRaises(ValueError):
+                clean_notes([bad])
 
     def test_archived_scorecard_cannot_be_used(self):
         card = self.repo.create_scorecard("Old", ITEMS)

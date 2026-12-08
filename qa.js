@@ -4,7 +4,7 @@
   'use strict';
   const state = {
     loaded: {}, scorecards: [], plans: [], plan: null, evaluations: new Map(),
-    selected: null, player: null, busy: false, markets: [],
+    selected: null, player: null, busy: false, markets: [], speed: 1,
   };
   const errorText = (data, fallback) => typeof data?.detail === 'string' ? data.detail
     : Array.isArray(data?.detail) ? data.detail.map(d => d.msg).join(' ') : fallback;
@@ -35,6 +35,10 @@
     if (!Number.isFinite(seconds)) return '—';
     return `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
   }
+  // Playback position as m:ss, rounded down so a note never points past what was heard.
+  const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+  const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+
   function when(value) {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
@@ -147,6 +151,8 @@
       skipped.already_evaluated && `${skipped.already_evaluated} already evaluated`,
       skipped.no_agent && `${skipped.no_agent} without an agent`,
       skipped.no_duration && `${skipped.no_duration} without a duration`,
+      // Plans made before the minimum call length counted only empty (0:00) calls, as "empty".
+      skipped.too_short && `${skipped.too_short} under ${duration(plan.thresholds?.min_seconds ?? 30)}`,
       skipped.empty && `${skipped.empty} empty (0:00)`,
       skipped.other_market && `${skipped.other_market} from other markets or with no campaign`,
     ].filter(Boolean).join(', ');
@@ -280,8 +286,18 @@
         wrap.innerHTML = `<span class="qa-play-error">Can't play in browser.</span> ${download}`;
         state.player = {recordingId, url: recording.url, wrap, audio: null};
       } else {
-        wrap.innerHTML = `<audio controls autoplay preload="auto"></audio> ${download}`;
+        wrap.innerHTML = `<audio controls autoplay preload="auto"></audio>
+          <button class="button button-secondary small" data-rewind title="Back 5 seconds">−5s</button>
+          <select class="qa-speed" data-speed aria-label="Playback speed">${SPEEDS.map(rate =>
+            `<option value="${rate}"${rate === state.speed ? ' selected' : ''}>${rate}×</option>`).join('')}</select> ${download}`;
         const audio = wrap.querySelector('audio');
+        // Loading a source resets playbackRate to the default, so set both.
+        audio.defaultPlaybackRate = audio.playbackRate = state.speed;
+        wrap.querySelector('[data-speed]').addEventListener('change', event => {
+          state.speed = Number(event.target.value);
+          audio.defaultPlaybackRate = audio.playbackRate = state.speed;
+        });
+        wrap.querySelector('[data-rewind]').addEventListener('click', () => { audio.currentTime = Math.max(0, audio.currentTime - 5); });
         audio.addEventListener('error', () => { audio.replaceWith(Object.assign(document.createElement('span'), {className: 'qa-play-error', textContent: "Can't play in browser."})); }, {once: true});
         audio.src = recording.url;
         state.player = {recordingId, url: recording.url, wrap, audio};
@@ -292,6 +308,18 @@
       cell.querySelector('[data-play]').addEventListener('click', () => playCall(recordingId));
     }
   }
+
+  // Jump to a moment in a call, loading its recording first if another one is playing.
+  async function seekTo(recordingId, at) {
+    if (state.player?.recordingId !== recordingId) await playCall(recordingId);
+    const audio = state.player?.recordingId === recordingId ? state.player.audio : null;
+    if (!audio) return;
+    const jump = () => { audio.currentTime = at; audio.play().catch(() => {}); };
+    if (audio.readyState >= 1) jump(); else audio.addEventListener('loadedmetadata', jump, {once: true});
+  }
+
+  const noteListHtml = (notes, removable) => notes.map((note, index) => `<li><button class="qa-note-time" data-seek="${note.at}" title="Play from here">${clock(note.at)}</button>
+    <span>${escapeHtml(note.text)}</span>${removable ? `<button class="qa-note-remove" data-remove-note="${index}" aria-label="Remove note">×</button>` : ''}</li>`).join('');
 
   function clearForm() {
     state.selected = null;
@@ -313,7 +341,7 @@
     const existing = state.evaluations.get(recordingId);
     const card = state.scorecards.find(c => c.id === $('qa-eval-scorecard').value);
     const body = existing
-      ? `<div class="notice">Scored by ${escapeHtml(existing.evaluator)}: ${escapeHtml(resultText(existing))}${existing.critical_failed && existing.raw_percent != null ? ` (${existing.raw_percent}% before the critical fail)` : ''}.${existing.critical_reason ? ` Critical fail: ${escapeHtml(existing.critical_reason)}.` : ''}${existing.domains?.length ? `<br>${escapeHtml(domainsText(existing))}` : ''}${existing.comment ? ` Comment: ${escapeHtml(existing.comment)}` : ''}</div>`
+      ? `<div class="notice">Scored by ${escapeHtml(existing.evaluator)}: ${escapeHtml(resultText(existing))}${existing.critical_failed && existing.raw_percent != null ? ` (${existing.raw_percent}% before the critical fail)` : ''}.${existing.critical_reason ? ` Critical fail: ${escapeHtml(existing.critical_reason)}.` : ''}${existing.domains?.length ? `<br>${escapeHtml(domainsText(existing))}` : ''}${existing.comment ? ` Comment: ${escapeHtml(existing.comment)}` : ''}</div>${existing.notes?.length ? `<ol class="qa-note-list">${noteListHtml(existing.notes, false)}</ol>` : ''}`
       : card ? formHtml(card) : '<div class="notice">Choose a scorecard at the top of the page to score this call.</div>';
     const panel = document.createElement('tr');
     panel.className = 'qa-score-row';
@@ -322,18 +350,23 @@
         <span class="count">${cell(agent.agent_name)} · <span class="bucket ${call.bucket}">${call.bucket}</span> ${duration(call.duration)} · ${escapeHtml(shortCampaign(call.campaign))}</span>
         <button class="button button-secondary small" data-close-score>Close</button></div>
       ${body}
-      <p class="qa-prototype">5 = full weight, 3 = half, 1 = a fifth. Each domain counts for its full weight; N/A is left out. Any critical fail makes the total 0%.</p>
+      <p class="qa-prototype">5 = full weight, 3 = half, 1 = a fifth, N/A = full weight (not marked down). Each domain counts for its full weight. Any critical fail makes the total 0%.</p>
     </div></td>`;
     row.after(panel);
     // The table can scroll sideways; keep the panel the width of what's visible.
     const visible = row.closest('.table-wrap')?.clientWidth;
     if (visible) panel.querySelector('.qa-score-panel').style.width = `${visible}px`;
     panel.querySelector('[data-close-score]').addEventListener('click', clearForm);
+    panel.addEventListener('click', event => {
+      const time = event.target.closest('[data-seek]');
+      if (time) seekTo(recordingId, Number(time.dataset.seek));
+    });
     if (!existing && card) {
       panel.querySelector('[data-save-score]').addEventListener('click', () => saveEvaluation(card, panel));
       panel.querySelector('[data-critical]')?.addEventListener('change', event => {
         panel.querySelector('[data-critical-reason-field]').hidden = event.target.value !== 'yes';
       });
+      wireNotes(panel, recordingId);
     }
   }
 
@@ -349,9 +382,37 @@
         : `<div class="qa-criterion qa-critical-row"><label for="qa-critical-select"><strong>Critical fail</strong> <span class="count">sets the total to 0%</span></label>
         <select id="qa-critical-select" data-critical><option value="no">No</option><option value="yes">Yes</option></select></div>`}
       <label class="field qa-score-comment" data-critical-reason-field hidden><span>Reason for the critical fail</span><input data-critical-reason placeholder="e.g. fraud risk, wrong amount, abusive language"></label>
+      <div class="qa-notes"><p class="qa-domain">Notes on the recording <span class="count">each note keeps the playback time; click a time to hear that moment again</span></p>
+        <ol class="qa-note-list" data-note-list></ol>
+        <div class="qa-note-add"><input data-note-text placeholder="e.g. Gave the amount but no due date" aria-label="Note at the current playback time">
+          <button class="button button-secondary small" data-add-note>Add note at current time</button></div></div>
       <label class="field qa-score-comment"><span>Comment</span><textarea data-comment rows="2" placeholder="What went well, what to improve"></textarea></label>
       <div class="preview-error" role="alert" data-score-error></div>
       <div class="actions"><button class="button button-primary" data-save-score>Save score</button></div>`;
+  }
+
+  function wireNotes(panel, recordingId) {
+    panel.notes = [];
+    const list = panel.querySelector('[data-note-list]');
+    const input = panel.querySelector('[data-note-text]');
+    const error = panel.querySelector('[data-score-error]');
+    const render = () => { list.innerHTML = noteListHtml(panel.notes, true); };
+    const add = () => {
+      const audio = state.player?.recordingId === recordingId ? state.player.audio : null;
+      if (!audio) { error.textContent = 'Play this recording first, then add the note at the moment you hear it.'; return; }
+      if (!input.value.trim()) { input.focus(); return; }
+      panel.notes.push({at: Math.floor(audio.currentTime), text: input.value.trim()});
+      panel.notes.sort((a, b) => a.at - b.at);
+      input.value = '';
+      error.textContent = '';
+      render();
+    };
+    panel.querySelector('[data-add-note]').addEventListener('click', add);
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); add(); } });
+    list.addEventListener('click', event => {
+      const remove = event.target.closest('[data-remove-note]');
+      if (remove) { panel.notes.splice(Number(remove.dataset.removeNote), 1); render(); }
+    });
   }
 
   async function fetchRecording(recordingId) {
@@ -386,7 +447,7 @@
       const saved = await sendJson('/api/qa/evaluations', {
         recording_id: call.recording_id, scorecard_id: card.id, evaluator: $('qa-eval-evaluator').value,
         answers, comment: panel.querySelector('[data-comment]').value, agent_id: agent.agent_id, campaign: call.campaign,
-        critical_fail: criticalFail, critical_reason: criticalReason,
+        critical_fail: criticalFail, critical_reason: criticalReason, notes: panel.notes,
       });
       state.evaluations.set(call.recording_id, saved);
       renderCalls();

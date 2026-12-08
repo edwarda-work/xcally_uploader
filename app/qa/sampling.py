@@ -7,8 +7,8 @@ Rules:
 - Short is under 2 minutes, medium 2 to 5 minutes inclusive, long over 5 minutes.
 - xCALLY stores VoiceRecording.duration in milliseconds (20 ms audio frames,
   confirmed on the live server); it is converted to seconds before grouping.
-- Every call counts, except empty recordings (under 1 second, shown as 0:00),
-  which have nothing to listen to. A recording that was already evaluated is
+- Every call counts, except calls under 30 seconds: too short to score, and
+  they include empty recordings (shown as 0:00). A recording that was already evaluated is
   never picked again.
 - Only campaigns whose name starts with the chosen market code (e.g. "GH") are
   sampled; calls from other markets or with no campaign are left out.
@@ -27,7 +27,7 @@ from collections import defaultdict
 SHORT_MAX_SECONDS = 120   # under 2 minutes is short
 LONG_MIN_SECONDS = 300    # over 5 minutes is long
 CALLS_PER_AGENT = 4
-MIN_SECONDS = 1          # under 1 second is an empty recording
+MIN_SECONDS = 30         # calls under 30 seconds are too short to score (QA lead)
 REQUIRED_BUCKETS = ("short", "medium", "long")
 EXTRA_PREFERENCE = "long"   # extra slots are filled with long calls first
 
@@ -117,7 +117,7 @@ def build_plan(recordings: list[dict], evaluators: list[str], *, excluded_record
     names = agent_names or {}
 
     by_agent: dict[int, list[dict]] = defaultdict(list)
-    skipped = {"already_evaluated": 0, "no_agent": 0, "no_duration": 0, "empty": 0, "other_market": 0}
+    skipped = {"already_evaluated": 0, "no_agent": 0, "no_duration": 0, "too_short": 0, "other_market": 0}
     for recording in recordings:
         if prefix and not str(recording.get("queue") or "").strip().upper().startswith(prefix):
             skipped["other_market"] += 1
@@ -128,7 +128,7 @@ def build_plan(recordings: list[dict], evaluators: list[str], *, excluded_record
         elif bucket(duration_seconds(recording)) is None:
             skipped["no_duration"] += 1
         elif duration_seconds(recording) < MIN_SECONDS:
-            skipped["empty"] += 1
+            skipped["too_short"] += 1
         else:
             by_agent[recording["UserId"]].append(recording)
 

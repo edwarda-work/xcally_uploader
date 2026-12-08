@@ -121,6 +121,14 @@
     .qa-player { display:flex; align-items:center; gap:8px; font-size:12px; }
     .qa-player audio { width:190px; height:32px; margin:0; }
     .qa-play-error { color:var(--danger); font-size:12px; font-weight:700; }
+    .qa-speed { border:1px solid var(--line); border-radius:8px; padding:5px 6px; background:#fff; font-size:12px; }
+    .qa-notes { margin-top:12px; }
+    .qa-note-list { list-style:none; margin:6px 0; padding:0; display:grid; gap:4px; font-size:13px; }
+    .qa-note-list li { display:flex; align-items:baseline; gap:8px; }
+    .qa-note-time { border:0; background:#fee8f3; color:var(--cherry); border-radius:6px; padding:2px 7px; font:inherit; font-weight:700; font-variant-numeric:tabular-nums; cursor:pointer; }
+    .qa-note-remove { margin-left:auto; border:0; background:none; color:var(--muted); font-size:16px; cursor:pointer; }
+    .qa-note-add { display:flex; gap:8px; }
+    .qa-note-add input { flex:1; border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
     .qa-score-row > td { padding:0; background:#fff8fb; white-space:normal; }
     .qa-score-panel { position:sticky; left:0; box-sizing:border-box; padding:16px 18px 14px; border-left:3px solid var(--cherry); }
     .qa-agent th,.qa-agent td { padding:10px 10px; }
@@ -281,7 +289,7 @@
           <label class="field"><span>Campaign name (optional)</span><input id="qa-campaign" placeholder="All campaigns" autocomplete="off"></label>
           <label class="field"><span>QA evaluators (one per line)</span><textarea id="qa-evaluators" placeholder="Ama&#10;Kofi"></textarea></label>
         </div>
-        <p class="help">Short is under 2 minutes, medium 2 to 5 minutes, long over 5 minutes. Empty 0:00 recordings and calls already evaluated are never picked. Periods are limited to 31 days.</p>
+        <p class="help">Short is under 2 minutes, medium 2 to 5 minutes, long over 5 minutes. Calls under 30 seconds and calls already evaluated are never picked. Periods are limited to 31 days.</p>
         <div id="qa-sampling-error" class="preview-error" role="alert"></div>
         <div class="actions"><button id="qa-generate" class="button button-primary">Generate sample</button></div>
       </div>
@@ -554,6 +562,6 @@
   <script src="/campaign-controls.js?v=20261019-2"></script>
   <script src="/performance.js?v=20261027-2"></script>
   <script src="/agents.js?v=20261007-1"></script>
-  <script src="/qa.js?v=20261203-1"></script>
+  <script src="/qa.js?v=20261208-1"></script>
 </body>
 </html>

@@ -34,6 +34,11 @@ class ScorecardIn(BaseModel):
     items: list[dict] = Field(default_factory=list)
 
 
+class NoteIn(BaseModel):
+    at: float
+    text: str
+
+
 class EvaluationIn(BaseModel):
     recording_id: int
     scorecard_id: str
@@ -44,6 +49,7 @@ class EvaluationIn(BaseModel):
     campaign: Optional[str] = None
     critical_fail: bool = False
     critical_reason: str = ""
+    notes: list[NoteIn] = []
 
 
 def parse_evaluators(raw: str) -> list[str]:
