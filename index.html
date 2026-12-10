@@ -121,6 +121,14 @@
     .qa-player { display:flex; align-items:center; gap:8px; font-size:12px; }
     .qa-player audio { width:190px; height:32px; margin:0; }
     .qa-play-error { color:var(--danger); font-size:12px; font-weight:700; }
+    .qa-speed { border:1px solid var(--line); border-radius:8px; padding:5px 6px; background:#fff; font-size:12px; }
+    .qa-notes { margin-top:12px; }
+    .qa-note-list { list-style:none; margin:6px 0; padding:0; display:grid; gap:4px; font-size:13px; }
+    .qa-note-list li { display:flex; align-items:baseline; gap:8px; }
+    .qa-note-time { border:0; background:#fee8f3; color:var(--cherry); border-radius:6px; padding:2px 7px; font:inherit; font-weight:700; font-variant-numeric:tabular-nums; cursor:pointer; }
+    .qa-note-remove { margin-left:auto; border:0; background:none; color:var(--muted); font-size:16px; cursor:pointer; }
+    .qa-note-add { display:flex; gap:8px; }
+    .qa-note-add input { flex:1; border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
     .qa-score-row > td { padding:0; background:#fff8fb; white-space:normal; }
     .qa-score-panel { position:sticky; left:0; box-sizing:border-box; padding:16px 18px 14px; border-left:3px solid var(--cherry); }
     .qa-agent th,.qa-agent td { padding:10px 10px; }
@@ -144,15 +152,35 @@
     .qa-answer input:checked + span { color:var(--cherry); }
     .qa-critical { color:var(--danger); font-size:11px; font-weight:800; margin-left:6px; }
     .qa-agent { margin-top:18px; }
+    #qa-gate { display:none; max-width:420px; margin:40px auto; }
+    body[data-workspace="qa"].qa-locked #qa-gate { display:block; }
+    body[data-workspace="qa"].qa-locked .tab { display:none !important; }
+    body.qa-locked .nav-button[data-workspace="qa"] { visibility:hidden; }
+    #qa-gate form:not([hidden]) { display:grid; gap:12px; }
+    .qa-role-hidden { display:none !important; }
+    #qa-gate input { border:1px solid var(--line); border-radius:9px; padding:10px 12px; font:inherit; }
+    body:not([data-workspace="qa"]) #qa-session, body.qa-locked #qa-session { display:none; }
+    .qa-session { margin-left:auto; display:flex; align-items:center; gap:10px; font-size:13px; color:var(--muted); }
+    .qa-username { font-family:ui-monospace,Menlo,monospace; font-size:15px; font-weight:800; }
+    .qa-staff-picks { border:1px solid var(--line); border-radius:9px; margin:14px 0 0; padding:8px 12px 10px; }
+    .qa-staff-picks legend { padding:0 4px; font-size:13px; font-weight:700; }
+    .qa-staff-picks label { display:inline-flex; align-items:center; gap:6px; margin:4px 14px 4px 0; font-size:13px; }
+    .qa-edit-bar { display:grid; grid-template-columns:200px minmax(0,1fr); gap:12px; margin-bottom:12px; }
+    .qa-edit-bar select,.qa-edit-bar input,.qa-team-add input,.qa-team-add select,.qa-team-row select { border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; background:#fff; }
+    .qa-history { margin:10px 0 0; padding-left:18px; font-size:13px; }
+    .qa-history li { margin:3px 0; }
+    .qa-team-add { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .qa-team-add input { min-width:220px; }
+    @media (max-width:700px) { .qa-edit-bar { grid-template-columns:1fr; } }
     .qa-agent h3 { margin:0 0 8px; font-size:15px; }
     audio { width:100%; margin:8px 0 14px; }
     @media (max-width:700px) { .split-fields { grid-template-columns:1fr; } }
     @media (max-width:700px) { .header-inner { flex-wrap:wrap; padding-top:12px; padding-bottom:12px; } .market-grid,.credentials-grid,.stats,.qa-grid { grid-template-columns:1fr; } .history-head { align-items:flex-start; flex-direction:column; } .header-inner,main,.nav-inner { padding-left:16px; padding-right:16px; } .file-row { grid-template-columns:minmax(0,1fr) auto; } .remove { display:none; } }
   </style>
 </head>
-<body>
+<body data-workspace="collections">
   <header><div class="header-inner"><div class="brand"><span class="brand-mark">●</span> xCALLY Upload Automation</div><div class="workspace-switch" role="group" aria-label="Workspace"><button class="workspace-button active" data-workspace="collections" aria-pressed="true">Collections</button><button class="workspace-button" data-workspace="qa" aria-pressed="false">Quality Assurance</button></div><div id="server-status" class="status">Checking configuration</div></div></header>
-  <nav><div class="nav-inner"><button class="nav-button active" data-workspace="collections" data-tab="upload">Upload</button><button class="nav-button" data-workspace="collections" data-tab="split">Multi Campaigns</button><button class="nav-button" data-workspace="collections" data-tab="performance">Campaign Performance</button><button class="nav-button" data-workspace="collections" data-tab="agents">Agent Performance</button><button class="nav-button" data-workspace="collections" data-tab="history">History</button><button class="nav-button" data-workspace="qa" data-tab="qa-sampling" hidden>Call Sampling</button><button class="nav-button" data-workspace="qa" data-tab="qa-evaluate" hidden>Evaluate</button><button class="nav-button" data-workspace="qa" data-tab="qa-scorecards" hidden>Scorecards</button></div></nav>
+  <nav><div class="nav-inner"><button class="nav-button active" data-workspace="collections" data-tab="upload">Upload</button><button class="nav-button" data-workspace="collections" data-tab="split">Multi Campaigns</button><button class="nav-button" data-workspace="collections" data-tab="performance">Campaign Performance</button><button class="nav-button" data-workspace="collections" data-tab="agents">Agent Performance</button><button class="nav-button" data-workspace="collections" data-tab="history">History</button><button class="nav-button" data-workspace="qa" data-tab="qa-sampling" hidden>Call Sampling</button><button class="nav-button" data-workspace="qa" data-tab="qa-evaluate" hidden>Evaluate</button><button class="nav-button" data-workspace="qa" data-tab="qa-scorecards" hidden>Scorecards</button><button class="nav-button" data-workspace="qa" data-tab="qa-team" hidden>QA Team</button><span id="qa-session" class="qa-session"></span></div></nav>
   <main>
     <section id="upload" class="tab active">
       <h1>Upload contact lists</h1><p class="lead">Choose the market, add CSV files, and send them securely to xCALLY.</p>
@@ -263,6 +291,15 @@
       <div class="history-head"><div><h1>Upload history</h1><p class="lead" style="margin:5px 0 0">Review results across all markets.</p></div><div class="history-actions"><select id="history-filter" class="filter" aria-label="Filter market"><option value="">All markets</option></select><button id="clear-history" class="button button-secondary">Clear history</button></div></div>
       <div id="stats" class="stats"></div><div id="history-content"></div>
     </section>
+    <div id="qa-gate" class="card" aria-live="polite">
+      <form id="qa-signin-form" autocomplete="on">
+        <h1 style="margin:0">Sign in to Quality Assurance</h1>
+        <p class="lead" style="margin:0">Enter your username: your first and last name, e.g. john.doe. Your scores are saved under it.</p>
+        <label class="field"><span>Username</span><input id="qa-signin-username" autocomplete="username" placeholder="firstname.lastname" required></label>
+        <div id="qa-signin-error" class="preview-error" role="alert"></div>
+        <button class="button button-primary" type="submit">Sign in</button>
+      </form>
+    </div>
     <section id="qa-sampling" class="tab">
       <h1>Call sampling</h1><p class="lead">Pick 4 calls per agent (one short, one medium and two long where possible) and share the agents out among QA evaluators.</p>
       <div class="card">
@@ -279,9 +316,9 @@
           <label class="field"><span>To (inclusive)</span><input id="qa-end" type="date"></label>
           <label class="field"><span>Market (campaign name starts with)</span><select id="qa-market"><option value="GH">Ghana (GH)</option></select></label>
           <label class="field"><span>Campaign name (optional)</span><input id="qa-campaign" placeholder="All campaigns" autocomplete="off"></label>
-          <label class="field"><span>QA evaluators (one per line)</span><textarea id="qa-evaluators" placeholder="Ama&#10;Kofi"></textarea></label>
         </div>
-        <p class="help">Short is under 2 minutes, medium 2 to 5 minutes, long over 5 minutes. Empty 0:00 recordings and calls already evaluated are never picked. Periods are limited to 31 days.</p>
+        <fieldset class="qa-staff-picks"><legend>QA evaluators</legend><div id="qa-evaluators"><span class="monitor-note">Loading the staff list…</span></div></fieldset>
+        <p class="help">Short is under 2 minutes, medium 2 to 5 minutes, long over 5 minutes. Calls under 30 seconds and calls already evaluated are never picked. Periods are limited to 31 days.</p>
         <div id="qa-sampling-error" class="preview-error" role="alert"></div>
         <div class="actions"><button id="qa-generate" class="button button-primary">Generate sample</button></div>
       </div>
@@ -289,11 +326,11 @@
       <div class="card"><p class="section-title">Recent samples</p><div id="qa-plans"></div></div>
     </section>
     <section id="qa-evaluate" class="tab">
-      <h1>Evaluate calls</h1><p class="lead">Choose a sample, your name and a scorecard. Press ▶ Play on a call: the scoring panel opens right under it, so you can score while you listen.</p>
+      <h1>Evaluate calls</h1><p class="lead">Choose a sample and a scorecard; your own queue opens. Scores are saved under the name you signed in with. Press ▶ Play on a call: the scoring panel opens right under it, so you can score while you listen.</p>
       <div class="card">
         <div class="qa-grid">
           <label class="field"><span>Sample</span><select id="qa-eval-plan"><option value="">Select a sample</option></select></label>
-          <label class="field"><span>Evaluator</span><select id="qa-eval-evaluator" disabled><option value="">Select your name</option></select></label>
+          <label class="field"><span>Queue</span><select id="qa-eval-evaluator" disabled><option value="">Select a queue</option></select></label>
           <label class="field"><span>Scorecard</span><select id="qa-eval-scorecard"><option value="">Select a scorecard</option></select></label>
         </div>
         <div id="qa-eval-error" class="preview-error" role="alert"></div>
@@ -303,17 +340,39 @@
     </section>
     <section id="qa-scorecards" class="tab">
       <h1>Scorecards</h1><p class="lead">Define what each call is checked against. Metrics are graded 5, 3 or 1 and weighted; a critical fail sets the total to 0%.</p>
+      <div id="qa-card-readonly" class="notice" hidden>Only the QA manager can add or archive scorecards. Below is what each call is scored against.</div>
       <div class="card">
         <div class="qa-grid">
           <label class="field"><span>Scorecard name</span><input id="qa-card-name" placeholder="Collections call v1"></label>
           <label class="field"><span>Market (optional)</span><select id="qa-card-market"><option value="">All markets</option></select></label>
         </div>
         <div class="qa-items" style="margin-top:14px"><label class="field"><span>Metrics, one per line: label | weight % | auto-fail (optional). Start a domain with a line like # Compliance &amp; Privacy</span><textarea id="qa-card-items" rows="8" placeholder="Type your metrics here (this grey text is only an example), or use a template below.&#10;# Compliance &amp; Privacy&#10;Identity Verification | 3&#10;Complaint Handling | 2"></textarea></label>
-          <p class="help">Weight is the metric's share of the total in % (weights should add up to 100). Add <strong>auto-fail</strong> when grading the metric 1 should fail the whole call.</p></div>
+          <p class="help">Weight is the metric's share of the total in % (weights should add up to 100). Add <strong>auto-fail</strong> when grading the metric 1 should fail the whole call. A line starting with <strong>!</strong> (e.g. <code>! Invalid PTP Logging</code>) adds a Yes/No critical check: "Yes" fails the call.</p></div>
         <div id="qa-card-error" class="preview-error" role="alert"></div>
         <div class="actions"><button id="qa-card-save" class="button button-primary">Save scorecard</button><button id="qa-card-collections" class="button button-secondary">Use Collections template</button><button id="qa-card-chat" class="button button-secondary">Use Chat template</button></div>
       </div>
       <div id="qa-card-list"></div>
+    </section>
+    <section id="qa-team" class="tab">
+      <h1>QA team</h1><p class="lead">Who scores calls and who supervises. QA officers and managers can be given calls; team leads are listed for alerts and reports later. Every score keeps the name of whoever scored it, and every later change is logged with who made it and why.</p>
+      <div class="card">
+        <p class="section-title">Add a person</p>
+        <div class="qa-team-add"><input id="qa-staff-name" placeholder="Full name" aria-label="Full name">
+          <select id="qa-staff-role" aria-label="Role"></select>
+          <button id="qa-staff-add" class="button button-primary">Add</button></div>
+        <div id="qa-team-error" class="preview-error" role="alert"></div>
+      </div>
+      <div class="card"><p class="section-title">Staff</p><div id="qa-staff-list"></div></div>
+      <div class="card">
+        <p class="section-title">Throughput</p>
+        <div class="qa-grid">
+          <label class="field"><span>From</span><input id="qa-tp-start" type="date"></label>
+          <label class="field"><span>To (inclusive)</span><input id="qa-tp-end" type="date"></label>
+        </div>
+        <p class="help">Time per call runs from opening a call's scoring panel to saving the score. Calls with no usable start time (saved before this was recorded, or a panel left open over 4 hours) are counted but not timed.</p>
+        <div class="actions"><button id="qa-tp-load" class="button button-secondary">Show throughput</button></div>
+        <div id="qa-throughput"></div>
+      </div>
     </section>
   </main>
   <script>
@@ -368,6 +427,7 @@
         node.classList.toggle('active', node.dataset.workspace === name);
         node.setAttribute('aria-pressed', String(node.dataset.workspace === name));
       });
+      document.body.dataset.workspace = name;
       document.querySelectorAll('.nav-button').forEach(node => { node.hidden = node.dataset.workspace !== name; });
       openTab(document.querySelector(`.nav-button[data-workspace="${name}"]`));
       try { localStorage.setItem('workspace', name); } catch (error) {}
@@ -554,6 +614,6 @@
   <script src="/campaign-controls.js?v=20261019-2"></script>
   <script src="/performance.js?v=20261027-2"></script>
   <script src="/agents.js?v=20261007-1"></script>
-  <script src="/qa.js?v=20261126-2"></script>
+  <script src="/qa.js?v=20261208-1"></script>
 </body>
 </html>

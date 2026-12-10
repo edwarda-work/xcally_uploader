@@ -97,11 +97,11 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan["thresholds"]["campaign_prefix"], "GH")
 
     def test_plan_excludes_evaluated_and_is_reproducible(self):
-        extra = [rec(999, None, 50), rec(998, 1, None), rec(997, 1, 0), rec(996, 1, 0.9)]
+        extra = [rec(999, None, 50), rec(998, 1, None), rec(997, 1, 0), rec(996, 1, 0.9), rec(995, 1, 29.9)]
         plan = build_plan(self.recordings + extra, ["Ama", "Kofi"], excluded_recording_ids={100}, seed="fixed")
-        self.assertEqual(plan["skipped"], {"already_evaluated": 1, "no_agent": 1, "no_duration": 1, "empty": 2, "other_market": 0})
+        self.assertEqual(plan["skipped"], {"already_evaluated": 1, "no_agent": 1, "no_duration": 1, "too_short": 3, "other_market": 0})
         picked = [c["recording_id"] for e in plan["assignments"] for a in e["agents"] for c in a["calls"]]
-        self.assertTrue({100, 997, 996}.isdisjoint(picked))
+        self.assertTrue({100, 997, 996, 995}.isdisjoint(picked))
         self.assertEqual(Counter(len(a["calls"]) for e in plan["assignments"] for a in e["agents"]), {4: 3})
         self.assertEqual(plan, build_plan(self.recordings + extra, ["Ama", "Kofi"],
                                           excluded_recording_ids={100}, seed="fixed"))
